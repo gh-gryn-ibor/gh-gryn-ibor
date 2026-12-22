@@ -16,6 +16,7 @@ if (-not (Test-Path -LiteralPath $secretsPath -PathType Leaf)) {
 
 $data = Get-Content -LiteralPath $secretsPath -Raw | ConvertFrom-Json
 $github = $data.accounts.github_organizations.gryniborg.github
+$sshPublicKeyPath = [string]$github.ssh_signing_key.public_key_file
 if ($github.username -ne 'gh-gryn-ibor' -or
     $github.noreply_email -notmatch '^[0-9]+\+gh-gryn-ibor@users\.noreply\.github\.com$' -or
     $github.ssh_authentication_key.status -ne 'registered_for_authentication' -or
@@ -26,12 +27,40 @@ if ($github.username -ne 'gh-gryn-ibor' -or
 if (-not (Test-Path -LiteralPath $github.ssh_authentication_key.private_key_file -PathType Leaf)) {
     throw 'The protected SSH private key is missing.'
 }
+if (-not (Test-Path -LiteralPath $sshPublicKeyPath -PathType Leaf)) {
+    throw 'The protected SSH signing public key is missing.'
+}
 if (-not (Test-Path -LiteralPath $github.gpg_signing_key.keyring_path -PathType Container)) {
     throw 'The protected GPG keyring is missing.'
 }
 if (-not (Test-Path -LiteralPath $gpgWrapper -PathType Leaf)) {
     throw 'The repository GPG wrapper is missing.'
 }
+
+$sshFingerprint = [string]((& ssh-keygen -lf $sshPublicKeyPath -E sha256 2>$null | Select-Object -First 1) -split '\s+')[1]
+if ($LASTEXITCODE -ne 0 -or $sshFingerprint -ne [string]$github.ssh_signing_key.fingerprint) {
+    throw 'The protected SSH signing key does not match the recorded fingerprint.'
+}
+$publicKeyParts = ([IO.File]::ReadAllText($sshPublicKeyPath)).Trim() -split '\s+'
+if ($publicKeyParts.Count -lt 2 -or $publicKeyParts[0] -ne 'ssh-ed25519') {
+    throw 'The SSH signing key is not a valid Ed25519 public key.'
+}
+$allowedSignersPath = Join-Path (Split-Path -Parent $github.ssh_authentication_key.private_key_file) 'allowed_signers'
+$principal = [string]$github.noreply_email
+$allowedSignerLine = "$principal $($publicKeyParts[0]) $($publicKeyParts[1]) gh-gryn-ibor"
+$existingAllowedSigners = @()
+if (Test-Path -LiteralPath $allowedSignersPath -PathType Leaf) {
+    $existingAllowedSigners = @(
+        [IO.File]::ReadAllLines($allowedSignersPath) |
+            Where-Object { $_ -notmatch ('^\s*' + [regex]::Escape($principal) + '\s+') }
+    )
+}
+$allowedSignerLines = @($existingAllowedSigners + $allowedSignerLine)
+[IO.File]::WriteAllText(
+    $allowedSignersPath,
+    ([string]::Join([Environment]::NewLine, $allowedSignerLines) + [Environment]::NewLine),
+    [Text.Encoding]::ASCII
+)
 
 $fingerprint = [string]$github.gpg_signing_key.fingerprint
 $gpg = 'C:\Program Files\Git\usr\bin\gpg.exe'
@@ -66,9 +95,10 @@ try {
 $configValues = [ordered]@{
     'user.name' = 'gh-gryn-ibor'
     'user.email' = [string]$github.noreply_email
-    'user.signingkey' = $fingerprint
-    'gpg.format' = 'openpgp'
+    'user.signingkey' = $sshPublicKeyPath
+    'gpg.format' = 'ssh'
     'gpg.program' = $gpgWrapper
+    'gpg.ssh.allowedSignersFile' = $allowedSignersPath
     'commit.gpgsign' = 'true'
     'tag.gpgsign' = 'true'
 }
@@ -79,4 +109,4 @@ foreach ($setting in $configValues.GetEnumerator()) {
     }
 }
 
-Write-Output 'Local Git identity and GPG signing configuration verified.'
+Write-Output 'Local Git identity and SSH signing configuration verified; the protected GPG signing key also passed its local probe.'
