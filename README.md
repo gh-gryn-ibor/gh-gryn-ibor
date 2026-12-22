@@ -4,6 +4,6 @@ This public profile repository is maintained by the `gh-gryn-ibor` GitHub accoun
 
 See [the architecture overview](docs/architecture.md) for how public repository content is separated from local authentication material.
 
-SSH and GPG private keys, passphrases, and access tokens remain in protected local storage and are never committed here.
+SSH and GPG private keys, passphrases, and access tokens remain in protected local storage and are never committed here. The local SSH signing wrapper reads its passphrase from protected storage only when signing.
 
 This repository uses SHA-256 object IDs. GitHub reports its GPG-signed setup commit as invalid, so commits intended to appear as verified use the account's registered SSH signing key. The GPG key remains configured for local signing.

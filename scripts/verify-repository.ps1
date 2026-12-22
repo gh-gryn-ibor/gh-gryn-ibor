@@ -8,6 +8,9 @@ $required = @(
     'setup-gh-gryn-ibor-auth.ps1',
     'scripts\gpg-organization-01.cmd',
     'scripts\gpg-wrapper.mjs',
+    'scripts\ssh-signing-organization-01.cmd',
+    'scripts\ssh-askpass-organization-01.cmd',
+    'scripts\ssh-askpass-organization-01.ps1',
     'tests\Verify-Repository.ps1'
 )
 
